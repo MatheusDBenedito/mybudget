@@ -256,7 +256,7 @@ async function runClaudeLoop(
                     const liveModels = await fetchAnthropicModels(apiKey, workspaceHeader);
                     const sorted = [...liveModels].sort((a, b) => {
                         const score = (id: string) =>
-                            id.includes('sonnet') ? 0 : id.includes('haiku') ? 1 : 2;
+                            id.includes('haiku') ? 0 : id.includes('sonnet') ? 1 : 2;
                         return score(a) - score(b);
                     });
                     for (const live of sorted) {

@@ -70,7 +70,7 @@ export class AssistantService {
         const effectiveClaudeModel =
             savedClaudeModel && savedClaudeModel !== 'claude-3-5-haiku-latest'
                 ? savedClaudeModel
-                : process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
+                : process.env.CLAUDE_MODEL?.trim() || 'claude-haiku-4-5-20251001';
 
         return {
             geminiKey,
@@ -97,9 +97,13 @@ export class AssistantService {
 
     async getSettings(userId: string) {
         const runtime = await this.resolveAiRuntime(userId);
-        const liveClaudeModels = runtime.claudeKey
+        const rawClaudeModels = runtime.claudeKey
             ? await fetchAnthropicModels(runtime.claudeKey, runtime.anthropicWorkspaceId)
             : [];
+        const liveClaudeModels = [...rawClaudeModels].sort((a, b) => {
+            const score = (id: string) => (id.includes('haiku') ? 0 : id.includes('sonnet') ? 1 : 2);
+            return score(a) - score(b);
+        });
         const activeClaudeModel =
             liveClaudeModels.length > 0 && !liveClaudeModels.includes(runtime.claudeModel)
                 ? liveClaudeModels[0]
