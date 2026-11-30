@@ -3,6 +3,7 @@ import {
     Body,
     Controller,
     Get,
+    Headers,
     Post,
     Put,
     UploadedFile,
@@ -12,10 +13,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import {
     CurrentUser,
-    CurrentWorkspace,
     RequireSuperAdmin,
     type AuthUserPayload,
-    type WorkspaceRequestContext,
 } from '../auth/decorators/permissions.decorator';
 import type { ChatTurnMessage, LlmProvider } from './assistant-llm.client';
 import type { PendingAssistantAction } from './assistant-tools.definition';
@@ -60,7 +59,7 @@ export class AssistantController {
     )
     async chat(
         @CurrentUser() user: AuthUserPayload,
-        @CurrentWorkspace() ctx: WorkspaceRequestContext,
+        @Headers('x-workspace-id') headerWorkspaceId: string | undefined,
         @Body() body: any,
         @UploadedFile() file?: Express.Multer.File,
     ) {
@@ -82,10 +81,11 @@ export class AssistantController {
         const provider: LlmProvider | undefined =
             body?.provider === 'claude' || body?.provider === 'gemini' ? body.provider : undefined;
         const pdfPassword = typeof body?.pdfPassword === 'string' ? body.pdfPassword.trim() : undefined;
+        const workspaceId = await this.assistantService.resolveWorkspaceId(user.userId, headerWorkspaceId);
 
         return this.assistantService.chat({
             userId: user.userId,
-            workspaceId: ctx.workspaceId,
+            workspaceId,
             userName: user.name,
             messages: messages.slice(-16),
             provider,
@@ -96,13 +96,15 @@ export class AssistantController {
     }
 
     @Post('confirm-action')
-    confirmAction(
-        @CurrentWorkspace() ctx: WorkspaceRequestContext,
+    async confirmAction(
+        @CurrentUser() user: AuthUserPayload,
+        @Headers('x-workspace-id') headerWorkspaceId: string | undefined,
         @Body() body: { action: PendingAssistantAction },
     ) {
         if (!body?.action?.type) {
             throw new BadRequestException('Ação inválida.');
         }
-        return this.assistantService.confirmAction(ctx.workspaceId, body.action);
+        const workspaceId = await this.assistantService.resolveWorkspaceId(user.userId, headerWorkspaceId);
+        return this.assistantService.confirmAction(workspaceId, body.action);
     }
 }

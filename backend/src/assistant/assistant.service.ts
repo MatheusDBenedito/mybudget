@@ -202,6 +202,8 @@ export class AssistantService {
             tools: HULK_TOOLS,
             executeTool: async (name, args) =>
                 this.executeTool(params.workspaceId, name, args, extractedPdfText, pendingActions),
+        }).catch((err: any) => {
+            throw new BadRequestException(err?.message || 'Erro ao consultar o provedor de IA.');
         });
 
         return {
@@ -213,6 +215,30 @@ export class AssistantService {
                 defaultProvider: runtime.defaultProvider,
             },
         };
+    }
+
+    async resolveWorkspaceId(userId: string, requestedWorkspaceId?: string): Promise<string> {
+        const trimmed = requestedWorkspaceId?.trim();
+        if (trimmed) {
+            const exists = await this.prisma.workspace.findUnique({
+                where: { id: trimmed },
+                select: { id: true },
+            });
+            if (exists) return exists.id;
+        }
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+            select: { defaultWorkspaceId: true },
+        });
+        if (user?.defaultWorkspaceId) return user.defaultWorkspaceId;
+        const firstMembership = await this.prisma.workspaceUser.findFirst({
+            where: { userId, status: 'ACTIVE' },
+            select: { workspaceId: true },
+        });
+        if (!firstMembership) {
+            throw new BadRequestException('Nenhum workspace ativo encontrado.');
+        }
+        return firstMembership.workspaceId;
     }
 
     async confirmAction(workspaceId: string, action: PendingAssistantAction) {
