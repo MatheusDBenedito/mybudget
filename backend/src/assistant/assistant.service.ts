@@ -8,9 +8,9 @@ import { CashFlowService } from '../cash-flow/cash-flow.service';
 import { InvestmentsService } from '../investments/investments.service';
 import { FinancingsService } from '../financings/financings.service';
 import { parseBankInvoiceText, reconcileInvoiceWithDb } from './assistant-invoice.helper';
+import { decryptApiKey, encryptApiKey, maskApiKey } from './assistant-crypto.helper';
 import {
     type ChatTurnMessage,
-    getAvailableLlmProviders,
     type LlmProvider,
     runLlmWithTools,
 } from './assistant-llm.client';
@@ -28,11 +28,130 @@ export class AssistantService {
         private readonly financings: FinancingsService,
     ) {}
 
-    getStatus() {
-        return getAvailableLlmProviders();
+    private resolveEncryptionSecret(): string {
+        return process.env.JWT_SECRET?.trim() || 'myfinance-local-dev-jwt-secret-min-32-chars';
+    }
+
+    private async resolveAiRuntime(userId: string) {
+        const record = await this.prisma.userAiSettings.findUnique({ where: { userId } });
+        const secret = this.resolveEncryptionSecret();
+
+        const dbGemini = decryptApiKey(record?.geminiApiKeyEnc, secret);
+        const envGemini = process.env.GEMINI_API_KEY?.trim() || null;
+        const geminiKey = dbGemini || envGemini;
+        const geminiSource: 'db' | 'env' | 'none' = dbGemini ? 'db' : envGemini ? 'env' : 'none';
+
+        const dbClaude = decryptApiKey(record?.anthropicApiKeyEnc, secret);
+        const envClaude = process.env.ANTHROPIC_API_KEY?.trim() || null;
+        const claudeKey = dbClaude || envClaude;
+        const claudeSource: 'db' | 'env' | 'none' = dbClaude ? 'db' : envClaude ? 'env' : 'none';
+
+        const preferred: LlmProvider = record?.defaultProvider === 'claude' ? 'claude' : 'gemini';
+        const available = {
+            gemini: Boolean(geminiKey),
+            claude: Boolean(claudeKey),
+        };
+        const defaultProvider: LlmProvider | null = available[preferred]
+            ? preferred
+            : available.gemini
+              ? 'gemini'
+              : available.claude
+                ? 'claude'
+                : null;
+
+        return {
+            geminiKey,
+            geminiSource,
+            geminiModel: record?.geminiModel?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+            claudeKey,
+            claudeSource,
+            claudeModel: record?.claudeModel?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514',
+            preferredProvider: preferred,
+            available,
+            defaultProvider,
+        };
+    }
+
+    async getStatus(userId: string) {
+        const runtime = await this.resolveAiRuntime(userId);
+        return {
+            gemini: runtime.available.gemini,
+            claude: runtime.available.claude,
+            defaultProvider: runtime.defaultProvider,
+        };
+    }
+
+    async getSettings(userId: string) {
+        const runtime = await this.resolveAiRuntime(userId);
+        return {
+            defaultProvider: runtime.preferredProvider,
+            effectiveDefaultProvider: runtime.defaultProvider,
+            gemini: {
+                configured: runtime.available.gemini,
+                source: runtime.geminiSource,
+                maskedKey: maskApiKey(runtime.geminiKey),
+                model: runtime.geminiModel,
+            },
+            claude: {
+                configured: runtime.available.claude,
+                source: runtime.claudeSource,
+                maskedKey: maskApiKey(runtime.claudeKey),
+                model: runtime.claudeModel,
+            },
+        };
+    }
+
+    async updateSettings(
+        userId: string,
+        dto: {
+            defaultProvider?: LlmProvider;
+            geminiApiKey?: string | null;
+            geminiModel?: string | null;
+            anthropicApiKey?: string | null;
+            claudeModel?: string | null;
+        },
+    ) {
+        const secret = this.resolveEncryptionSecret();
+        const data: Record<string, any> = {};
+
+        if (dto.defaultProvider === 'gemini' || dto.defaultProvider === 'claude') {
+            data.defaultProvider = dto.defaultProvider;
+        }
+        if (dto.geminiApiKey !== undefined) {
+            data.geminiApiKeyEnc = dto.geminiApiKey?.trim()
+                ? encryptApiKey(dto.geminiApiKey.trim(), secret)
+                : null;
+        }
+        if (dto.anthropicApiKey !== undefined) {
+            data.anthropicApiKeyEnc = dto.anthropicApiKey?.trim()
+                ? encryptApiKey(dto.anthropicApiKey.trim(), secret)
+                : null;
+        }
+        if (dto.geminiModel !== undefined) {
+            data.geminiModel = dto.geminiModel?.trim() || null;
+        }
+        if (dto.claudeModel !== undefined) {
+            data.claudeModel = dto.claudeModel?.trim() || null;
+        }
+
+        await this.prisma.userAiSettings.upsert({
+            where: { userId },
+            create: {
+                userId,
+                defaultProvider: data.defaultProvider ?? 'gemini',
+                geminiApiKeyEnc: data.geminiApiKeyEnc ?? null,
+                geminiModel: data.geminiModel ?? null,
+                anthropicApiKeyEnc: data.anthropicApiKeyEnc ?? null,
+                claudeModel: data.claudeModel ?? null,
+            },
+            update: data,
+        });
+
+        return this.getSettings(userId);
     }
 
     async chat(params: {
+        userId: string;
         workspaceId: string;
         userName: string;
         messages: ChatTurnMessage[];
@@ -41,13 +160,15 @@ export class AssistantService {
         fileName?: string;
         pdfPassword?: string;
     }) {
-        const status = getAvailableLlmProviders();
+        const runtime = await this.resolveAiRuntime(params.userId);
         const chosenProvider: LlmProvider | null =
-            params.provider && status[params.provider] ? params.provider : status.defaultProvider;
+            params.provider && runtime.available[params.provider]
+                ? params.provider
+                : runtime.defaultProvider;
 
         if (!chosenProvider) {
             throw new BadRequestException(
-                'Nenhum provedor de IA configurado. Defina GEMINI_API_KEY ou ANTHROPIC_API_KEY no servidor.',
+                'Nenhuma chave de IA configurada. Adicione em Configurações > Integrações.',
             );
         }
 
@@ -74,6 +195,8 @@ export class AssistantService {
 
         const result = await runLlmWithTools({
             provider: chosenProvider,
+            apiKey: chosenProvider === 'claude' ? (runtime.claudeKey ?? undefined) : (runtime.geminiKey ?? undefined),
+            model: chosenProvider === 'claude' ? runtime.claudeModel : runtime.geminiModel,
             systemPrompt,
             messages: params.messages,
             tools: HULK_TOOLS,
@@ -84,7 +207,11 @@ export class AssistantService {
         return {
             ...result,
             pendingActions,
-            availableProviders: status,
+            availableProviders: {
+                gemini: runtime.available.gemini,
+                claude: runtime.available.claude,
+                defaultProvider: runtime.defaultProvider,
+            },
         };
     }
 

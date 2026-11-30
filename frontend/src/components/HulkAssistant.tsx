@@ -67,7 +67,7 @@ export function HulkAssistant() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open || !user?.isSuperAdmin || status) return;
+    if (!open || !user?.isSuperAdmin) return;
     fetch(`${API_BASE_URL}/assistant/status`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: ProviderStatus | null) => {
@@ -76,7 +76,7 @@ export function HulkAssistant() {
         if (data.defaultProvider) setProvider(data.defaultProvider);
       })
       .catch(() => {});
-  }, [open, status, user?.isSuperAdmin]);
+  }, [open, user?.isSuperAdmin]);
 
   useEffect(() => {
     if (!scrollRef.current) return;

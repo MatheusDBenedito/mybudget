@@ -30,6 +30,8 @@ export function getAvailableLlmProviders(): {
 
 export async function runLlmWithTools(params: {
     provider: LlmProvider;
+    apiKey?: string;
+    model?: string;
     systemPrompt: string;
     messages: ChatTurnMessage[];
     tools: LlmToolDefinition[];
@@ -45,6 +47,8 @@ export async function runLlmWithTools(params: {
 
 async function runGeminiLoop(
     params: {
+        apiKey?: string;
+        model?: string;
         systemPrompt: string;
         messages: ChatTurnMessage[];
         tools: LlmToolDefinition[];
@@ -52,11 +56,11 @@ async function runGeminiLoop(
     },
     maxRounds: number,
 ): Promise<{ reply: string; provider: LlmProvider; model: string }> {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const apiKey = params.apiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
-        throw new Error('GEMINI_API_KEY não configurada no servidor.');
+        throw new Error('GEMINI_API_KEY não configurada. Adicione em Configurações > Integrações.');
     }
-    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+    const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const contents: any[] = params.messages.map((m) => ({
@@ -137,6 +141,8 @@ async function runGeminiLoop(
 
 async function runClaudeLoop(
     params: {
+        apiKey?: string;
+        model?: string;
         systemPrompt: string;
         messages: ChatTurnMessage[];
         tools: LlmToolDefinition[];
@@ -144,11 +150,11 @@ async function runClaudeLoop(
     },
     maxRounds: number,
 ): Promise<{ reply: string; provider: LlmProvider; model: string }> {
-    const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+    const apiKey = params.apiKey?.trim() || process.env.ANTHROPIC_API_KEY?.trim();
     if (!apiKey) {
-        throw new Error('ANTHROPIC_API_KEY não configurada no servidor.');
+        throw new Error('ANTHROPIC_API_KEY não configurada. Adicione em Configurações > Integrações.');
     }
-    const model = process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
+    const model = params.model?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
 
     const messages: any[] = params.messages.map((m) => ({
         role: m.role,

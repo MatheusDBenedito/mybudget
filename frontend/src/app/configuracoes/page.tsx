@@ -3,13 +3,14 @@
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tags, CreditCard, Landmark, Link2, ExternalLink, Key, Building2 } from "lucide-react";
+import { Tags, CreditCard, Landmark, Link2, ExternalLink, Key, Building2, Sparkles } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { CardManager } from "@/components/CardManager";
 import { AccountManager } from "@/components/AccountManager";
 import { CategoryManager } from "@/components/CategoryManager";
 import { WorkspaceManager } from "@/components/WorkspaceManager";
 import { OpenFinanceManager } from "@/components/OpenFinanceManager";
+import { HulkAiSettingsManager } from "@/components/HulkAiSettingsManager";
 import { PageHeader } from "@/components/PageHeader";
 import { Panel } from "@/components/Panel";
 
@@ -83,6 +84,13 @@ function SettingsContent() {
 
                 {user?.isSuperAdmin && (
                     <TabsContent value="integracoes" className="space-y-6 focus-visible:outline-none">
+                        <Panel title="Assistente Virtual Hulk (Chaves de IA)" icon={Sparkles}>
+                            <p className="mb-4 text-sm text-muted-foreground">
+                                Cadastre suas chaves do Google Gemini e/ou Anthropic Claude (salvas criptografadas) e escolha a IA padrão do Hulk.
+                            </p>
+                            <HulkAiSettingsManager />
+                        </Panel>
+
                         <Panel title="Open Finance (Pluggy — Uso Pessoal / Super Admin)" icon={Link2}>
                             <p className="mb-4 text-sm text-muted-foreground">
                                 Conecte suas contas bancárias via Pluggy (Sandbox ou Meu Pluggy) exclusivamente para o seu usuário administrador.

@@ -4,6 +4,7 @@ import {
     Controller,
     Get,
     Post,
+    Put,
     UploadedFile,
     UseInterceptors,
 } from '@nestjs/common';
@@ -26,8 +27,28 @@ export class AssistantController {
     constructor(private readonly assistantService: AssistantService) {}
 
     @Get('status')
-    status() {
-        return this.assistantService.getStatus();
+    status(@CurrentUser() user: AuthUserPayload) {
+        return this.assistantService.getStatus(user.userId);
+    }
+
+    @Get('settings')
+    getSettings(@CurrentUser() user: AuthUserPayload) {
+        return this.assistantService.getSettings(user.userId);
+    }
+
+    @Put('settings')
+    updateSettings(
+        @CurrentUser() user: AuthUserPayload,
+        @Body()
+        body: {
+            defaultProvider?: LlmProvider;
+            geminiApiKey?: string | null;
+            geminiModel?: string | null;
+            anthropicApiKey?: string | null;
+            claudeModel?: string | null;
+        },
+    ) {
+        return this.assistantService.updateSettings(user.userId, body ?? {});
     }
 
     @Post('chat')
@@ -63,6 +84,7 @@ export class AssistantController {
         const pdfPassword = typeof body?.pdfPassword === 'string' ? body.pdfPassword.trim() : undefined;
 
         return this.assistantService.chat({
+            userId: user.userId,
             workspaceId: ctx.workspaceId,
             userName: user.name,
             messages: messages.slice(-16),
