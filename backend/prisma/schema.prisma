@@ -92,8 +92,9 @@ model UserAiSettings {
   defaultProvider    String   @default("gemini")
   geminiApiKeyEnc    String?
   geminiModel        String?
-  anthropicApiKeyEnc String?
-  claudeModel        String?
+  anthropicApiKeyEnc   String?
+  anthropicWorkspaceId String?
+  claudeModel          String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 }

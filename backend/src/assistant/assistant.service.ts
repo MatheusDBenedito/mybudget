@@ -66,6 +66,7 @@ export class AssistantService {
             claudeKey,
             claudeSource,
             claudeModel: record?.claudeModel?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514',
+            anthropicWorkspaceId: record?.anthropicWorkspaceId?.trim() || process.env.ANTHROPIC_WORKSPACE_ID?.trim() || null,
             preferredProvider: preferred,
             available,
             defaultProvider,
@@ -97,6 +98,7 @@ export class AssistantService {
                 source: runtime.claudeSource,
                 maskedKey: maskApiKey(runtime.claudeKey),
                 model: runtime.claudeModel,
+                workspaceId: runtime.anthropicWorkspaceId,
             },
         };
     }
@@ -108,6 +110,7 @@ export class AssistantService {
             geminiApiKey?: string | null;
             geminiModel?: string | null;
             anthropicApiKey?: string | null;
+            anthropicWorkspaceId?: string | null;
             claudeModel?: string | null;
         },
     ) {
@@ -133,6 +136,9 @@ export class AssistantService {
         if (dto.claudeModel !== undefined) {
             data.claudeModel = dto.claudeModel?.trim() || null;
         }
+        if (dto.anthropicWorkspaceId !== undefined) {
+            data.anthropicWorkspaceId = dto.anthropicWorkspaceId?.trim() || null;
+        }
 
         await this.prisma.userAiSettings.upsert({
             where: { userId },
@@ -142,6 +148,7 @@ export class AssistantService {
                 geminiApiKeyEnc: data.geminiApiKeyEnc ?? null,
                 geminiModel: data.geminiModel ?? null,
                 anthropicApiKeyEnc: data.anthropicApiKeyEnc ?? null,
+                anthropicWorkspaceId: data.anthropicWorkspaceId ?? null,
                 claudeModel: data.claudeModel ?? null,
             },
             update: data,
@@ -197,6 +204,7 @@ export class AssistantService {
             provider: chosenProvider,
             apiKey: chosenProvider === 'claude' ? (runtime.claudeKey ?? undefined) : (runtime.geminiKey ?? undefined),
             model: chosenProvider === 'claude' ? runtime.claudeModel : runtime.geminiModel,
+            anthropicWorkspaceId: runtime.anthropicWorkspaceId ?? undefined,
             systemPrompt,
             messages: params.messages,
             tools: HULK_TOOLS,

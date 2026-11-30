@@ -32,6 +32,7 @@ export async function runLlmWithTools(params: {
     provider: LlmProvider;
     apiKey?: string;
     model?: string;
+    anthropicWorkspaceId?: string;
     systemPrompt: string;
     messages: ChatTurnMessage[];
     tools: LlmToolDefinition[];
@@ -143,6 +144,7 @@ async function runClaudeLoop(
     params: {
         apiKey?: string;
         model?: string;
+        anthropicWorkspaceId?: string;
         systemPrompt: string;
         messages: ChatTurnMessage[];
         tools: LlmToolDefinition[];
@@ -155,6 +157,7 @@ async function runClaudeLoop(
         throw new Error('ANTHROPIC_API_KEY não configurada. Adicione em Configurações > Integrações.');
     }
     const model = params.model?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
+    const workspaceHeader = params.anthropicWorkspaceId?.trim() || process.env.ANTHROPIC_WORKSPACE_ID?.trim();
 
     const messages: any[] = params.messages.map((m) => ({
         role: m.role,
@@ -174,6 +177,7 @@ async function runClaudeLoop(
                 'Content-Type': 'application/json',
                 'x-api-key': apiKey,
                 'anthropic-version': '2023-06-01',
+                ...(workspaceHeader ? { 'anthropic-workspace-id': workspaceHeader } : {}),
             },
             body: JSON.stringify({
                 model,

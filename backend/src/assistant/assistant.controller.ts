@@ -44,6 +44,7 @@ export class AssistantController {
             geminiApiKey?: string | null;
             geminiModel?: string | null;
             anthropicApiKey?: string | null;
+            anthropicWorkspaceId?: string | null;
             claudeModel?: string | null;
         },
     ) {

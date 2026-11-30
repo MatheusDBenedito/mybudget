@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { API_BASE_URL } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import {
@@ -24,6 +25,7 @@ interface ProviderInfo {
   source: "db" | "env" | "none";
   maskedKey: string | null;
   model: string;
+  workspaceId?: string | null;
 }
 
 interface AiSettingsResponse {
@@ -54,6 +56,7 @@ export function HulkAiSettingsManager() {
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
   const [anthropicApiKey, setAnthropicApiKey] = useState("");
+  const [anthropicWorkspaceId, setAnthropicWorkspaceId] = useState("");
   const [claudeModel, setClaudeModel] = useState("claude-sonnet-4-20250514");
 
   const loadSettings = useCallback(async () => {
@@ -66,6 +69,7 @@ export function HulkAiSettingsManager() {
       setDefaultProvider(data.defaultProvider ?? "gemini");
       setGeminiModel(data.gemini?.model || "gemini-2.5-flash");
       setClaudeModel(data.claude?.model || "claude-sonnet-4-20250514");
+      setAnthropicWorkspaceId(data.claude?.workspaceId || "");
     } catch {
       toast.error("Não foi possível carregar as configurações do Hulk.");
     } finally {
@@ -85,6 +89,7 @@ export function HulkAiSettingsManager() {
         defaultProvider,
         geminiModel,
         claudeModel,
+        anthropicWorkspaceId: anthropicWorkspaceId.trim() || null,
       };
       if (geminiApiKey.trim()) payload.geminiApiKey = geminiApiKey.trim();
       if (anthropicApiKey.trim()) payload.anthropicApiKey = anthropicApiKey.trim();
@@ -293,6 +298,19 @@ export function HulkAiSettingsManager() {
                 value={anthropicApiKey}
                 onChange={(e) => setAnthropicApiKey(e.target.value)}
                 autoComplete="off"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="anthropic-ws" className="text-xs">
+                Anthropic Workspace ID (opcional — apenas para chaves sem escopo)
+              </Label>
+              <Input
+                id="anthropic-ws"
+                placeholder="wrkspc_..."
+                value={anthropicWorkspaceId}
+                onChange={(e) => setAnthropicWorkspaceId(e.target.value)}
+                className="h-9 text-xs font-mono"
               />
             </div>
 
