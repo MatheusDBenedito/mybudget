@@ -65,13 +65,19 @@ export class AssistantService {
                 ? savedGeminiModel
                 : process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
 
+        const savedClaudeModel = record?.claudeModel?.trim();
+        const effectiveClaudeModel =
+            savedClaudeModel && savedClaudeModel !== 'claude-3-5-haiku-latest'
+                ? savedClaudeModel
+                : process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
+
         return {
             geminiKey,
             geminiSource,
             geminiModel: effectiveGeminiModel,
             claudeKey,
             claudeSource,
-            claudeModel: record?.claudeModel?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514',
+            claudeModel: effectiveClaudeModel,
             anthropicWorkspaceId: record?.anthropicWorkspaceId?.trim() || process.env.ANTHROPIC_WORKSPACE_ID?.trim() || null,
             preferredProvider: preferred,
             available,

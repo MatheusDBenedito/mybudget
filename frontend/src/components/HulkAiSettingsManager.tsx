@@ -43,8 +43,8 @@ const GEMINI_MODELS = [
 
 const CLAUDE_MODELS = [
   "claude-sonnet-4-20250514",
-  "claude-3-7-sonnet-latest",
-  "claude-3-5-haiku-latest",
+  "claude-haiku-4-5-20251001",
+  "claude-opus-4-20250514",
 ];
 
 export function HulkAiSettingsManager() {

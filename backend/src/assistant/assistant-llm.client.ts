@@ -182,7 +182,8 @@ async function runClaudeLoop(
     if (!apiKey) {
         throw new Error('ANTHROPIC_API_KEY não configurada. Adicione em Configurações > Integrações.');
     }
-    const model = params.model?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
+    const primaryModel = params.model?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
+    const candidateModels = Array.from(new Set([primaryModel, 'claude-sonnet-4-20250514']));
     const workspaceHeader = params.anthropicWorkspaceId?.trim() || process.env.ANTHROPIC_WORKSPACE_ID?.trim();
 
     const messages: any[] = params.messages.map((m) => ({
@@ -196,30 +197,44 @@ async function runClaudeLoop(
         input_schema: t.parameters,
     }));
 
-    for (let round = 0; round < maxRounds; round++) {
-        const res = await fetch('https://api.anthropic.com/v1/messages', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'x-api-key': apiKey,
-                'anthropic-version': '2023-06-01',
-                ...(workspaceHeader ? { 'anthropic-workspace-id': workspaceHeader } : {}),
-            },
-            body: JSON.stringify({
-                model,
-                max_tokens: 2048,
-                system: params.systemPrompt,
-                messages,
-                tools,
-            }),
-        });
+    let activeModel = primaryModel;
 
-        if (!res.ok) {
-            const errText = await res.text().catch(() => '');
-            throw new Error(`Erro na API do Claude (${res.status}): ${errText.slice(0, 300)}`);
+    const callClaudeWithFallback = async (): Promise<any> => {
+        let lastStatus = 500;
+        let lastErrText = '';
+        for (const candidateModel of candidateModels) {
+            const res = await fetch('https://api.anthropic.com/v1/messages', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-key': apiKey,
+                    'anthropic-version': '2023-06-01',
+                    ...(workspaceHeader ? { 'anthropic-workspace-id': workspaceHeader } : {}),
+                },
+                body: JSON.stringify({
+                    model: candidateModel,
+                    max_tokens: 2048,
+                    system: params.systemPrompt,
+                    messages,
+                    tools,
+                }),
+            });
+            if (res.ok) {
+                activeModel = candidateModel;
+                return res.json();
+            }
+            lastStatus = res.status;
+            lastErrText = await res.text().catch(() => '');
+            if (res.status === 404) {
+                continue;
+            }
+            throw new Error(`Erro na API do Claude (${res.status}): ${lastErrText.slice(0, 300)}`);
         }
+        throw new Error(`Erro na API do Claude (${lastStatus}): ${lastErrText.slice(0, 300)}`);
+    };
 
-        const data = (await res.json()) as any;
+    for (let round = 0; round < maxRounds; round++) {
+        const data = await callClaudeWithFallback();
         const blocks: any[] = data?.content ?? [];
         const toolUses = blocks.filter((b) => b.type === 'tool_use');
 
@@ -232,7 +247,7 @@ async function runClaudeLoop(
             return {
                 reply: text || 'Prontinho! Como posso ajudar mais?',
                 provider: 'claude',
-                model,
+                model: activeModel,
             };
         }
 
@@ -259,6 +274,6 @@ async function runClaudeLoop(
     return {
         reply: 'Concluí as consultas solicitadas. Posso ajudar em algo mais?',
         provider: 'claude',
-        model,
+        model: activeModel,
     };
 }
