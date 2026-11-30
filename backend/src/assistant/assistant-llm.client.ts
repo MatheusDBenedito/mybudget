@@ -166,6 +166,29 @@ async function runGeminiLoop(
     };
 }
 
+export async function fetchAnthropicModels(
+    apiKey: string,
+    workspaceHeader?: string | null,
+): Promise<string[]> {
+    try {
+        const res = await fetch('https://api.anthropic.com/v1/models?limit=50', {
+            headers: {
+                'x-api-key': apiKey,
+                'anthropic-version': '2023-06-01',
+                ...(workspaceHeader ? { 'anthropic-workspace-id': workspaceHeader } : {}),
+            },
+            signal: AbortSignal.timeout(4000),
+        });
+        if (!res.ok) return [];
+        const data = (await res.json()) as { data?: Array<{ id?: string }> };
+        return (data.data ?? [])
+            .map((m) => m.id)
+            .filter((id): id is string => Boolean(id));
+    } catch {
+        return [];
+    }
+}
+
 async function runClaudeLoop(
     params: {
         apiKey?: string;
@@ -182,9 +205,9 @@ async function runClaudeLoop(
     if (!apiKey) {
         throw new Error('ANTHROPIC_API_KEY não configurada. Adicione em Configurações > Integrações.');
     }
-    const primaryModel = params.model?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
-    const candidateModels = Array.from(new Set([primaryModel, 'claude-sonnet-4-20250514']));
+    const primaryModel = params.model?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-haiku-4-5-20251001';
     const workspaceHeader = params.anthropicWorkspaceId?.trim() || process.env.ANTHROPIC_WORKSPACE_ID?.trim();
+    const candidateModels = [primaryModel];
 
     const messages: any[] = params.messages.map((m) => ({
         role: m.role,
@@ -198,11 +221,13 @@ async function runClaudeLoop(
     }));
 
     let activeModel = primaryModel;
+    let discoveredModelsLoaded = false;
 
     const callClaudeWithFallback = async (): Promise<any> => {
         let lastStatus = 500;
         let lastErrText = '';
-        for (const candidateModel of candidateModels) {
+        for (let i = 0; i < candidateModels.length; i++) {
+            const candidateModel = candidateModels[i];
             const res = await fetch('https://api.anthropic.com/v1/messages', {
                 method: 'POST',
                 headers: {
@@ -226,6 +251,20 @@ async function runClaudeLoop(
             lastStatus = res.status;
             lastErrText = await res.text().catch(() => '');
             if (res.status === 404) {
+                if (!discoveredModelsLoaded) {
+                    discoveredModelsLoaded = true;
+                    const liveModels = await fetchAnthropicModels(apiKey, workspaceHeader);
+                    const sorted = [...liveModels].sort((a, b) => {
+                        const score = (id: string) =>
+                            id.includes('sonnet') ? 0 : id.includes('haiku') ? 1 : 2;
+                        return score(a) - score(b);
+                    });
+                    for (const live of sorted) {
+                        if (!candidateModels.includes(live)) {
+                            candidateModels.push(live);
+                        }
+                    }
+                }
                 continue;
             }
             throw new Error(`Erro na API do Claude (${res.status}): ${lastErrText.slice(0, 300)}`);

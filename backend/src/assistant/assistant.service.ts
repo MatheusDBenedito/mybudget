@@ -11,6 +11,7 @@ import { parseBankInvoiceText, reconcileInvoiceWithDb } from './assistant-invoic
 import { decryptApiKey, encryptApiKey, maskApiKey } from './assistant-crypto.helper';
 import {
     type ChatTurnMessage,
+    fetchAnthropicModels,
     type LlmProvider,
     runLlmWithTools,
 } from './assistant-llm.client';
@@ -96,6 +97,14 @@ export class AssistantService {
 
     async getSettings(userId: string) {
         const runtime = await this.resolveAiRuntime(userId);
+        const liveClaudeModels = runtime.claudeKey
+            ? await fetchAnthropicModels(runtime.claudeKey, runtime.anthropicWorkspaceId)
+            : [];
+        const activeClaudeModel =
+            liveClaudeModels.length > 0 && !liveClaudeModels.includes(runtime.claudeModel)
+                ? liveClaudeModels[0]
+                : runtime.claudeModel;
+
         return {
             defaultProvider: runtime.preferredProvider,
             effectiveDefaultProvider: runtime.defaultProvider,
@@ -109,7 +118,8 @@ export class AssistantService {
                 configured: runtime.available.claude,
                 source: runtime.claudeSource,
                 maskedKey: maskApiKey(runtime.claudeKey),
-                model: runtime.claudeModel,
+                model: activeClaudeModel,
+                availableModels: liveClaudeModels,
                 workspaceId: runtime.anthropicWorkspaceId,
             },
         };

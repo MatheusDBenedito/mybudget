@@ -25,6 +25,7 @@ interface ProviderInfo {
   source: "db" | "env" | "none";
   maskedKey: string | null;
   model: string;
+  availableModels?: string[];
   workspaceId?: string | null;
 }
 
@@ -42,9 +43,9 @@ const GEMINI_MODELS = [
 ];
 
 const CLAUDE_MODELS = [
-  "claude-sonnet-4-20250514",
   "claude-haiku-4-5-20251001",
-  "claude-opus-4-20250514",
+  "claude-sonnet-4-5-20250929",
+  "claude-opus-4-5-20251101",
 ];
 
 export function HulkAiSettingsManager() {
@@ -321,7 +322,10 @@ export function HulkAiSettingsManager() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {CLAUDE_MODELS.map((m) => (
+                  {(settings?.claude.availableModels?.length
+                    ? settings.claude.availableModels
+                    : CLAUDE_MODELS
+                  ).map((m) => (
                     <SelectItem key={m} value={m} className="text-xs">
                       {m}
                     </SelectItem>
