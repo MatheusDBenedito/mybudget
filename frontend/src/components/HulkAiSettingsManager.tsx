@@ -36,9 +36,9 @@ interface AiSettingsResponse {
 }
 
 const GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.8-pro",
   "gemini-2.5-flash",
-  "gemini-2.5-pro",
-  "gemini-2.0-flash",
 ];
 
 const CLAUDE_MODELS = [
@@ -54,7 +54,7 @@ export function HulkAiSettingsManager() {
 
   const [defaultProvider, setDefaultProvider] = useState<LlmProvider>("gemini");
   const [geminiApiKey, setGeminiApiKey] = useState("");
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
+  const [geminiModel, setGeminiModel] = useState("gemini-3.8-flash");
   const [anthropicApiKey, setAnthropicApiKey] = useState("");
   const [anthropicWorkspaceId, setAnthropicWorkspaceId] = useState("");
   const [claudeModel, setClaudeModel] = useState("claude-sonnet-4-20250514");
@@ -67,7 +67,7 @@ export function HulkAiSettingsManager() {
       const data = (await res.json()) as AiSettingsResponse;
       setSettings(data);
       setDefaultProvider(data.defaultProvider ?? "gemini");
-      setGeminiModel(data.gemini?.model || "gemini-2.5-flash");
+      setGeminiModel(data.gemini?.model || "gemini-3.8-flash");
       setClaudeModel(data.claude?.model || "claude-sonnet-4-20250514");
       setAnthropicWorkspaceId(data.claude?.workspaceId || "");
     } catch {

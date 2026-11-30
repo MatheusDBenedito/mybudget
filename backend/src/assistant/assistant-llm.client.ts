@@ -61,7 +61,7 @@ async function runGeminiLoop(
     if (!apiKey) {
         throw new Error('GEMINI_API_KEY não configurada. Adicione em Configurações > Integrações.');
     }
-    const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+    const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const contents: any[] = params.messages.map((m) => ({

@@ -59,10 +59,16 @@ export class AssistantService {
                 ? 'claude'
                 : null;
 
+        const savedGeminiModel = record?.geminiModel?.trim();
+        const effectiveGeminiModel =
+            savedGeminiModel && savedGeminiModel !== 'gemini-2.5-flash'
+                ? savedGeminiModel
+                : process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+
         return {
             geminiKey,
             geminiSource,
-            geminiModel: record?.geminiModel?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+            geminiModel: effectiveGeminiModel,
             claudeKey,
             claudeSource,
             claudeModel: record?.claudeModel?.trim() || process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514',
