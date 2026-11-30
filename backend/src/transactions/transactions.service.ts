@@ -7,6 +7,7 @@ import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { UpdateTransactionStatusDto } from './dto/update-transaction-status.dto';
 import {
     buildTransactionInstallments,
+    planTransactionInstallmentDates,
     shouldAdjustAccountBalanceForInstallment,
 } from './helpers/installment-transactions.helper';
 
@@ -415,6 +416,33 @@ export class TransactionsService {
                             });
                         }
                     }
+                }
+            }
+
+            if (
+                existing.installmentGroupId &&
+                dto.date &&
+                nextDate.getTime() !== existing.date.getTime()
+            ) {
+                const siblings = await tx.transaction.findMany({
+                    where: {
+                        workspaceId,
+                        installmentGroupId: existing.installmentGroupId,
+                    },
+                    select: { id: true, description: true, date: true },
+                });
+
+                const updates = planTransactionInstallmentDates({
+                    siblings,
+                    editedId: id,
+                    newEditedDate: nextDate,
+                });
+
+                for (const item of updates) {
+                    await tx.transaction.update({
+                        where: { id: item.id },
+                        data: { date: item.date },
+                    });
                 }
             }
 

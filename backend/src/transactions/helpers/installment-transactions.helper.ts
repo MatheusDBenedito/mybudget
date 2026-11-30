@@ -84,3 +84,58 @@ export function shouldAdjustAccountBalanceForInstallment(
     return parcelDate >= startOfToday;
 }
 
+export type TransactionInstallmentSibling = {
+    id: string;
+    description: string;
+    date: Date;
+};
+
+/**
+ * Extracts the 1-based installment number from a description suffix like "(2/4)".
+ */
+export function extractTransactionInstallmentNumber(
+    description: string,
+    fallbackPosition: number,
+): number {
+    const match = /\((\d+)\s*\/\s*\d+\)\s*$/.exec(description.trim());
+    if (!match) return fallbackPosition;
+    const parsed = parseInt(match[1], 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : fallbackPosition;
+}
+
+/**
+ * Recomputes dates for all other installments in an `installmentGroupId` when one
+ * installment's date changes, keeping each `(k/N)` offset relative to the edited installment.
+ */
+export function planTransactionInstallmentDates(params: {
+    siblings: TransactionInstallmentSibling[];
+    editedId: string;
+    newEditedDate: Date;
+}): Array<{ id: string; date: Date }> {
+    const sorted = [...params.siblings].sort(
+        (a, b) =>
+            extractTransactionInstallmentNumber(a.description, 0) -
+                extractTransactionInstallmentNumber(b.description, 0) ||
+            a.date.getTime() - b.date.getTime(),
+    );
+
+    const editedIdx = sorted.findIndex((s) => s.id === params.editedId);
+    if (editedIdx === -1) return [];
+
+    const editedNumber = extractTransactionInstallmentNumber(
+        sorted[editedIdx].description,
+        editedIdx + 1,
+    );
+
+    return sorted
+        .map((sib, idx) => ({
+            sib,
+            num: extractTransactionInstallmentNumber(sib.description, idx + 1),
+        }))
+        .filter(({ sib }) => sib.id !== params.editedId)
+        .map(({ sib, num }) => ({
+            id: sib.id,
+            date: addMonthsClamped(params.newEditedDate, num - editedNumber),
+        }));
+}
+

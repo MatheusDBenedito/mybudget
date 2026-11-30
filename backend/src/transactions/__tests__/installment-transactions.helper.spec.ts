@@ -1,6 +1,7 @@
 import {
     addMonthsClamped,
     buildTransactionInstallments,
+    planTransactionInstallmentDates,
     shouldAdjustAccountBalanceForInstallment,
 } from '../helpers/installment-transactions.helper';
 
@@ -112,6 +113,39 @@ describe('installment-transactions.helper', () => {
 
         // An installment dated today IS deducted
         expect(shouldAdjustAccountBalanceForInstallment(new Date(2026, 10, 12, 12, 0, 0), 'PAID', today)).toBe(true);
+    });
+
+    it('cascades date changes to all sibling installments preserving (k/N) offsets', () => {
+        const siblings = [
+            { id: 'p1', description: 'E-mana (1/4)', date: new Date(2026, 10, 23, 12, 0, 0) },
+            { id: 'p2', description: 'E-mana (2/4)', date: new Date(2026, 11, 23, 12, 0, 0) },
+            { id: 'p3', description: 'E-mana (3/4)', date: new Date(2027, 0, 23, 12, 0, 0) },
+            { id: 'p4', description: 'E-mana (4/4)', date: new Date(2027, 1, 23, 12, 0, 0) },
+        ];
+
+        // Moving (1/4) to 2026-12-01 shifts (2/4..4/4) to Jan..Mar/2027 on day 1
+        const fromFirst = planTransactionInstallmentDates({
+            siblings,
+            editedId: 'p1',
+            newEditedDate: new Date(2026, 11, 1, 12, 0, 0),
+        });
+        expect(fromFirst.map((u) => [u.id, u.date.getFullYear(), u.date.getMonth() + 1, u.date.getDate()])).toEqual([
+            ['p2', 2027, 1, 1],
+            ['p3', 2027, 2, 1],
+            ['p4', 2027, 3, 1],
+        ]);
+
+        // Moving (2/4) to 2027-01-31 shifts (1/4) to Dec 31 and clamps (3/4) to Feb 28
+        const fromSecond = planTransactionInstallmentDates({
+            siblings,
+            editedId: 'p2',
+            newEditedDate: new Date(2027, 0, 31, 12, 0, 0),
+        });
+        expect(fromSecond.map((u) => [u.id, u.date.getFullYear(), u.date.getMonth() + 1, u.date.getDate()])).toEqual([
+            ['p1', 2026, 12, 31],
+            ['p3', 2027, 2, 28],
+            ['p4', 2027, 3, 31],
+        ]);
     });
 });
 
