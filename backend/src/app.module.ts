@@ -24,6 +24,7 @@ import { CardHoldersModule } from './card-holders/card-holders.module';
 import { OpenFinanceModule } from './open-finance/open-finance.module';
 import { FinancingsModule } from './financings/financings.module';
 import { InvestmentGoalsModule } from './investment-goals/investment-goals.module';
+import { AssistantModule } from './assistant/assistant.module';
 
 @Module({
     imports: [
@@ -47,6 +48,7 @@ import { InvestmentGoalsModule } from './investment-goals/investment-goals.modul
         OpenFinanceModule,
         FinancingsModule,
         InvestmentGoalsModule,
+        AssistantModule,
     ],
     controllers: [AppController],
     providers: [

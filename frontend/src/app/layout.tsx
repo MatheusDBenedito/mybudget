@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Geist_Mono } from "next/font/google";
 import { AppHeader } from "@/components/AppHeader";
 import { AuthProvider } from "@/components/AuthProvider";
+import { HulkAssistant } from "@/components/HulkAssistant";
 import { PwaRegister } from "@/components/PwaRegister";
 import { Toaster } from "@/components/ui/sonner";
 import { PrivacyProvider } from "@/lib/privacy";
@@ -68,6 +69,7 @@ export default function RootLayout({
                 <span>Cotações: brapi (B3), Yahoo Finance (EUA), CoinGecko (cripto), Banco Central (CDI/Selic), AwesomeAPI (dólar)</span>
               </div>
             </footer>
+            <HulkAssistant />
             <Toaster />
           </AuthProvider>
         </PrivacyProvider>

@@ -1,0 +1,228 @@
+export type LlmProvider = 'gemini' | 'claude';
+
+export interface LlmToolDefinition {
+    name: string;
+    description: string;
+    parameters: {
+        type: 'object';
+        properties: Record<string, any>;
+        required?: string[];
+    };
+}
+
+export interface ChatTurnMessage {
+    role: 'user' | 'assistant';
+    content: string;
+}
+
+export type ToolExecutor = (name: string, args: Record<string, any>) => Promise<unknown>;
+
+export function getAvailableLlmProviders(): {
+    gemini: boolean;
+    claude: boolean;
+    defaultProvider: LlmProvider | null;
+} {
+    const gemini = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const claude = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+    const defaultProvider: LlmProvider | null = gemini ? 'gemini' : claude ? 'claude' : null;
+    return { gemini, claude, defaultProvider };
+}
+
+export async function runLlmWithTools(params: {
+    provider: LlmProvider;
+    systemPrompt: string;
+    messages: ChatTurnMessage[];
+    tools: LlmToolDefinition[];
+    executeTool: ToolExecutor;
+    maxRounds?: number;
+}): Promise<{ reply: string; provider: LlmProvider; model: string }> {
+    const maxRounds = params.maxRounds ?? 6;
+    if (params.provider === 'claude') {
+        return runClaudeLoop(params, maxRounds);
+    }
+    return runGeminiLoop(params, maxRounds);
+}
+
+async function runGeminiLoop(
+    params: {
+        systemPrompt: string;
+        messages: ChatTurnMessage[];
+        tools: LlmToolDefinition[];
+        executeTool: ToolExecutor;
+    },
+    maxRounds: number,
+): Promise<{ reply: string; provider: LlmProvider; model: string }> {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+        throw new Error('GEMINI_API_KEY não configurada no servidor.');
+    }
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const contents: any[] = params.messages.map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+    }));
+
+    const functionDeclarations = params.tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+    }));
+
+    for (let round = 0; round < maxRounds; round++) {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                systemInstruction: { parts: [{ text: params.systemPrompt }] },
+                contents,
+                tools: [{ functionDeclarations }],
+                generationConfig: { temperature: 0.2 },
+            }),
+        });
+
+        if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw new Error(`Erro na API do Gemini (${res.status}): ${errText.slice(0, 300)}`);
+        }
+
+        const data = (await res.json()) as any;
+        const candidate = data?.candidates?.[0];
+        const parts: any[] = candidate?.content?.parts ?? [];
+        const functionCalls = parts.filter((p) => p.functionCall);
+
+        if (functionCalls.length === 0) {
+            const text = parts
+                .map((p) => p.text)
+                .filter(Boolean)
+                .join('\n')
+                .trim();
+            return {
+                reply: text || 'Prontinho! Como posso ajudar mais?',
+                provider: 'gemini',
+                model,
+            };
+        }
+
+        contents.push({ role: 'model', parts });
+
+        const responseParts: any[] = [];
+        for (const callPart of functionCalls) {
+            const name = callPart.functionCall.name;
+            const args = callPart.functionCall.args ?? {};
+            let result: unknown;
+            try {
+                result = await params.executeTool(name, args);
+            } catch (err: any) {
+                result = { error: err?.message || 'Erro ao executar ferramenta.' };
+            }
+            responseParts.push({
+                functionResponse: {
+                    name,
+                    response: { result },
+                },
+            });
+        }
+
+        contents.push({ role: 'user', parts: responseParts });
+    }
+
+    return {
+        reply: 'Concluí as consultas solicitadas. Posso ajudar em algo mais?',
+        provider: 'gemini',
+        model,
+    };
+}
+
+async function runClaudeLoop(
+    params: {
+        systemPrompt: string;
+        messages: ChatTurnMessage[];
+        tools: LlmToolDefinition[];
+        executeTool: ToolExecutor;
+    },
+    maxRounds: number,
+): Promise<{ reply: string; provider: LlmProvider; model: string }> {
+    const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+    if (!apiKey) {
+        throw new Error('ANTHROPIC_API_KEY não configurada no servidor.');
+    }
+    const model = process.env.CLAUDE_MODEL?.trim() || 'claude-sonnet-4-20250514';
+
+    const messages: any[] = params.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+    }));
+
+    const tools = params.tools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+    }));
+
+    for (let round = 0; round < maxRounds; round++) {
+        const res = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-api-key': apiKey,
+                'anthropic-version': '2023-06-01',
+            },
+            body: JSON.stringify({
+                model,
+                max_tokens: 2048,
+                system: params.systemPrompt,
+                messages,
+                tools,
+            }),
+        });
+
+        if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw new Error(`Erro na API do Claude (${res.status}): ${errText.slice(0, 300)}`);
+        }
+
+        const data = (await res.json()) as any;
+        const blocks: any[] = data?.content ?? [];
+        const toolUses = blocks.filter((b) => b.type === 'tool_use');
+
+        if (toolUses.length === 0) {
+            const text = blocks
+                .filter((b) => b.type === 'text')
+                .map((b) => b.text)
+                .join('\n')
+                .trim();
+            return {
+                reply: text || 'Prontinho! Como posso ajudar mais?',
+                provider: 'claude',
+                model,
+            };
+        }
+
+        messages.push({ role: 'assistant', content: blocks });
+
+        const toolResults: any[] = [];
+        for (const use of toolUses) {
+            let result: unknown;
+            try {
+                result = await params.executeTool(use.name, use.input ?? {});
+            } catch (err: any) {
+                result = { error: err?.message || 'Erro ao executar ferramenta.' };
+            }
+            toolResults.push({
+                type: 'tool_result',
+                tool_use_id: use.id,
+                content: JSON.stringify(result),
+            });
+        }
+
+        messages.push({ role: 'user', content: toolResults });
+    }
+
+    return {
+        reply: 'Concluí as consultas solicitadas. Posso ajudar em algo mais?',
+        provider: 'claude',
+        model,
+    };
+}

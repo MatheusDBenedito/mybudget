@@ -11,5 +11,6 @@ import { CashFlowService } from './cash-flow.service';
     imports: [PrismaModule, AccountsModule, InvestmentsModule, TransactionsModule, CardTransactionsModule],
     controllers: [CashFlowController],
     providers: [CashFlowService],
+    exports: [CashFlowService],
 })
 export class CashFlowModule { }
