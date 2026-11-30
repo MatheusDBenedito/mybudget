@@ -61,8 +61,10 @@ async function runGeminiLoop(
     if (!apiKey) {
         throw new Error('GEMINI_API_KEY não configurada. Adicione em Configurações > Integrações.');
     }
-    const model = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const primaryModel = params.model?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+    const candidateModels = Array.from(
+        new Set([primaryModel, 'gemini-2.5-flash', 'gemini-3.8-pro']),
+    );
 
     const contents: any[] = params.messages.map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
@@ -75,24 +77,48 @@ async function runGeminiLoop(
         parameters: t.parameters,
     }));
 
-    for (let round = 0; round < maxRounds; round++) {
-        const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                systemInstruction: { parts: [{ text: params.systemPrompt }] },
-                contents,
-                tools: [{ functionDeclarations }],
-                generationConfig: { temperature: 0.2 },
-            }),
-        });
+    let activeModel = primaryModel;
 
-        if (!res.ok) {
-            const errText = await res.text().catch(() => '');
-            throw new Error(`Erro na API do Gemini (${res.status}): ${errText.slice(0, 300)}`);
+    const callGeminiWithFallback = async (): Promise<any> => {
+        let lastErrText = '';
+        let lastStatus = 500;
+        for (const candidateModel of candidateModels) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        systemInstruction: { parts: [{ text: params.systemPrompt }] },
+                        contents,
+                        tools: [{ functionDeclarations }],
+                        generationConfig: { temperature: 0.2 },
+                    }),
+                });
+                if (res.ok) {
+                    activeModel = candidateModel;
+                    return res.json();
+                }
+                lastStatus = res.status;
+                lastErrText = await res.text().catch(() => '');
+                if (res.status === 503 || res.status === 429) {
+                    if (attempt === 0) {
+                        await new Promise((r) => setTimeout(r, 800));
+                        continue;
+                    }
+                    break; // try next fallback model
+                }
+                if (res.status === 404) {
+                    break; // try next fallback model
+                }
+                throw new Error(`Erro na API do Gemini (${res.status}): ${lastErrText.slice(0, 300)}`);
+            }
         }
+        throw new Error(`Erro na API do Gemini (${lastStatus}): ${lastErrText.slice(0, 300)}`);
+    };
 
-        const data = (await res.json()) as any;
+    for (let round = 0; round < maxRounds; round++) {
+        const data = await callGeminiWithFallback();
         const candidate = data?.candidates?.[0];
         const parts: any[] = candidate?.content?.parts ?? [];
         const functionCalls = parts.filter((p) => p.functionCall);
@@ -106,7 +132,7 @@ async function runGeminiLoop(
             return {
                 reply: text || 'Prontinho! Como posso ajudar mais?',
                 provider: 'gemini',
-                model,
+                model: activeModel,
             };
         }
 
@@ -136,7 +162,7 @@ async function runGeminiLoop(
     return {
         reply: 'Concluí as consultas solicitadas. Posso ajudar em algo mais?',
         provider: 'gemini',
-        model,
+        model: activeModel,
     };
 }
 
