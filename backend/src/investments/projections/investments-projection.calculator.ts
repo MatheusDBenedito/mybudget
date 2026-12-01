@@ -215,8 +215,8 @@ export function estimateDividendPaymentDate(exDate: Date, type: string, tickerCo
         return addBusinessDays(exDate, 4);
     }
 
-    if (['BBDC4', 'BBDC3', 'ITUB4', 'ITUB3', 'ITSA4', 'SANB11'].includes(ticker) && day <= 5) {
-        return addBusinessDays(exDate, 2);
+    if (['BBDC4', 'BBDC3', 'ITUB4', 'ITUB3', 'ITSA4', 'SANB11'].includes(ticker) && day <= 6) {
+        return nthBusinessDayOfMonth(year, month0 + 1, 1);
     }
 
     return addBusinessDays(exDate, 10);
