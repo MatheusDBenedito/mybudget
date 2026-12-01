@@ -217,5 +217,30 @@ describe("investments-dividends", () => {
         assert.equal(enriched[1]?.paymentDate?.slice(0, 10), "2026-11-16");
         assert.equal(enriched[1]?.status, "PAID");
     });
+
+    test("estima pagamento de JCP mensal de bancos (BBDC4 em 04/11/2026) no 1º dia útil do mês seguinte (2026-12-01)", () => {
+        const bbdcDiv: ApiInvestmentDividend[] = [
+            {
+                id: "bbdc-1",
+                investmentId: "inv-bbdc",
+                tickerCode: "BBDC4",
+                date: "2026-11-04T13:00:00.000Z",
+                amountPerShare: 0.018975,
+                quantity: 23,
+                totalOriginal: 0.44,
+                currency: "BRL",
+                totalBrl: 0.44,
+                investment: { id: "inv-bbdc", name: "Bradesco", type: "VARIABLE_INCOME", tickerCode: "BBDC4", sector: "Financeiro", investmentDate: null, quantity: 23, investedAmount: 400 },
+            },
+        ];
+
+        const beforePay = enrichDividendsWithStatus(bbdcDiv, new Date("2026-11-30T12:00:00.000Z"));
+        assert.equal(beforePay[0]?.paymentDate?.slice(0, 10), "2026-12-01");
+        assert.equal(beforePay[0]?.status, "PENDING");
+
+        const onPayDay = enrichDividendsWithStatus(bbdcDiv, new Date("2026-12-01T12:00:00.000Z"));
+        assert.equal(onPayDay[0]?.paymentDate?.slice(0, 10), "2026-12-01");
+        assert.equal(onPayDay[0]?.status, "PAID");
+    });
 });
 

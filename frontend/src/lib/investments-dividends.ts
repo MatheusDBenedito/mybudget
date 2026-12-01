@@ -248,9 +248,9 @@ export function estimateDividendPaymentDate(exDate: Date, type: string, tickerCo
         return addBusinessDays(exDate, 4);
     }
 
-    // Monthly JCP banks (BBDC4, BBDC3, ITUB4, ITUB3, ITSA4, SANB11) with start-of-month exDate
-    if (["BBDC4", "BBDC3", "ITUB4", "ITUB3", "ITSA4", "SANB11"].includes(ticker) && day <= 5) {
-        return addBusinessDays(exDate, 2);
+    // Monthly JCP banks (BBDC4, BBDC3, ITUB4, ITUB3, ITSA4, SANB11) with start-of-month exDate -> 1st business day of the next month
+    if (["BBDC4", "BBDC3", "ITUB4", "ITUB3", "ITSA4", "SANB11"].includes(ticker) && day <= 6) {
+        return nthBusinessDayOfMonth(year, month0 + 1, 1);
     }
 
     return addBusinessDays(exDate, 10);

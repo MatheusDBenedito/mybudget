@@ -237,5 +237,14 @@ describe('calculateInvestmentsProjection', () => {
         expect(result.months[2].fixedIncomeNetYield).toBe(0);
         expect(result.months[3].fixedIncomeNetYield).toBe(0);
     });
+
+    it('estimates monthly JCP bank payment on the 1st business day of the next month (BBDC4 Nov/2026 -> 2026-12-01)', () => {
+        const bbdcPay = estimateDividendPaymentDate(new Date('2026-11-04T13:00:00.000Z'), 'VARIABLE_INCOME', 'BBDC4');
+        const itubPay = estimateDividendPaymentDate(new Date('2026-12-02T13:00:00.000Z'), 'VARIABLE_INCOME', 'ITUB4');
+
+        expect(bbdcPay.toISOString().slice(0, 10)).toBe('2026-12-01');
+        // 2027-01-01 is Confraternizacao Universal holiday, 2027-01-02/03 are weekend -> 2027-01-04
+        expect(itubPay.toISOString().slice(0, 10)).toBe('2027-01-04');
+    });
 });
 
