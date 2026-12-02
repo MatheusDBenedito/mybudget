@@ -17,6 +17,7 @@ export class ReportsService {
                 type: TransactionType.EXPENSE,
                 status: { not: 'CANCELLED' },
                 date: { gte: startDate, lt: endDate },
+                OR: [{ externalId: null }, { NOT: { externalId: { startsWith: 'card-invoice:' } } }],
             },
             _sum: { amount: true },
         });
@@ -99,6 +100,7 @@ export class ReportsService {
                 type: TransactionType.EXPENSE,
                 status: { not: 'CANCELLED' },
                 date: { gte: startDate, lt: endDate },
+                OR: [{ externalId: null }, { NOT: { externalId: { startsWith: 'card-invoice:' } } }],
             },
             _sum: { amount: true },
         });

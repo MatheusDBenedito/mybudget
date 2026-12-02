@@ -10,6 +10,13 @@ import {
     planTransactionInstallmentDates,
     shouldAdjustAccountBalanceForInstallment,
 } from './helpers/installment-transactions.helper';
+import {
+    buildCardInvoiceDescription,
+    buildCardInvoiceExternalId,
+    getInvoiceDates,
+    isInvoiceClosed,
+    sumClosedInvoiceTotal,
+} from '../credit-cards/helpers/closed-invoice.helper';
 
 const seriesKey = (type: string, description: string) =>
     `${type}:${description.trim().toLocaleLowerCase('pt-BR')}`;
@@ -125,6 +132,10 @@ export class TransactionsService {
     }
 
     async findAll(workspaceId: string, month?: number, year?: number) {
+        if (month && year) {
+            await this.syncClosedCardInvoices(workspaceId, month, year);
+        }
+
         const whereClause: any = { workspaceId };
 
         if (month && year) {
@@ -660,5 +671,105 @@ export class TransactionsService {
     /** Income adds to the balance; anything else subtracts (same rule as create()). */
     private balanceDelta(type: string, amount: number): number {
         return type === 'INCOME' ? amount : -amount;
+    }
+
+    /**
+     * Automatically creates or updates a scheduled (PENDING) expense for every credit card
+     * whose invoice for (year, month) has already closed, starting from the current billing cycle.
+     */
+    private async syncClosedCardInvoices(workspaceId: string, month: number, year: number, today: Date = new Date()) {
+        if (!this.prisma.creditCard || !this.prisma.cardTransaction) return;
+
+        const targetIdx = year * 12 + month;
+        const currentIdx = today.getFullYear() * 12 + (today.getMonth() + 1);
+        if (targetIdx < currentIdx) return;
+
+        const cards = await this.prisma.creditCard.findMany({
+            where: { workspaceId },
+            select: { id: true, name: true, dueDay: true, invoiceClosingOffset: true, accountId: true },
+        });
+        const closedCards = cards.filter(c =>
+            isInvoiceClosed(year, month, c.dueDay, c.invoiceClosingOffset, today),
+        );
+        if (closedCards.length === 0) return;
+
+        const endDate = new Date(year, month, 1);
+        const startDate = new Date(year, month - 1, 1);
+        const externalIds = closedCards.map(c => buildCardInvoiceExternalId(c.id, year, month));
+
+        const [cardTxs, existingBills] = await Promise.all([
+            this.prisma.cardTransaction.findMany({
+                where: {
+                    workspaceId,
+                    creditCardId: { in: closedCards.map(c => c.id) },
+                    OR: [
+                        { isFixed: false, invoiceDate: { gte: startDate, lt: endDate } },
+                        { isFixed: true, invoiceDate: { lt: endDate } },
+                    ],
+                },
+                select: { creditCardId: true, amount: true, isFixed: true, invoiceDate: true, ignoredInvoices: true },
+            }),
+            this.prisma.transaction.findMany({
+                where: { workspaceId, externalId: { in: externalIds } },
+            }),
+        ]);
+
+        const existingByExtId = new Map(existingBills.map(tx => [tx.externalId!, tx]));
+
+        for (const card of closedCards) {
+            const externalId = buildCardInvoiceExternalId(card.id, year, month);
+            const total = sumClosedInvoiceTotal(
+                cardTxs.filter(tx => tx.creditCardId === card.id),
+                year,
+                month,
+            );
+            const existing = existingByExtId.get(externalId);
+
+            if (total <= 0) {
+                if (existing && existing.status === 'PENDING') {
+                    await this.prisma.transaction.delete({ where: { id: existing.id } });
+                }
+                continue;
+            }
+
+            const { dueDate } = getInvoiceDates(year, month, card.dueDay, card.invoiceClosingOffset);
+            const description = buildCardInvoiceDescription(card.name, year, month);
+
+            if (!existing) {
+                try {
+                    await this.prisma.transaction.create({
+                        data: {
+                            workspaceId,
+                            externalId,
+                            description,
+                            amount: total,
+                            date: dueDate,
+                            type: 'EXPENSE',
+                            status: 'PENDING',
+                            isFixed: false,
+                            accountId: card.accountId,
+                        },
+                    });
+                } catch (err) {
+                    // Ignore unique constraint race if concurrent findAll calls sync the same invoice
+                    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) {
+                        throw err;
+                    }
+                }
+                continue;
+            }
+
+            if (existing.status === 'PENDING') {
+                const amountChanged = Math.abs(existing.amount - total) > 0.009;
+                const descChanged = existing.description !== description;
+                const dateChanged = existing.date.getTime() !== dueDate.getTime();
+                if (amountChanged || descChanged || dateChanged) {
+                    await this.prisma.transaction.update({
+                        where: { id: existing.id },
+                        data: { amount: total, description, date: dueDate },
+                    });
+                }
+            }
+        }
     }
 }

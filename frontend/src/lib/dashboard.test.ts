@@ -64,6 +64,30 @@ describe("billsByDay", () => {
         assert.deepEqual(days.map(d => [d.day, d.items[0].paid]), [[28, true]]); // due day capped at the end of February
     });
 
+    test("deduplicates card invoice when an auto-generated card-invoice transaction exists", () => {
+        const days = billsByDay(
+            [
+                {
+                    id: "tx-inv-1",
+                    description: "Fatura C6 (12/2026)",
+                    amount: 850,
+                    date: "2026-12-05T12:00:00.000Z",
+                    type: "EXPENSE",
+                    status: "PENDING",
+                    externalId: "card-invoice:c6:2026-12",
+                },
+            ],
+            [{ id: "c6", name: "C6", dueDay: 5 }],
+            flow({ cards: 850 }, 850),
+            month,
+        );
+        assert.equal(days.length, 1);
+        assert.equal(days[0].items.length, 1);
+        assert.equal(days[0].items[0].kind, "card");
+        assert.equal(days[0].items[0].paid, false);
+        assert.equal(days[0].total, 850);
+    });
+
     test("default day is the next one with something open in the current month", () => {
         const days = billsByDay(txs, [], null, month);
         assert.equal(defaultBillDay(days, month, new Date(2026, 11, 1)), 15); // the 5th is already paid

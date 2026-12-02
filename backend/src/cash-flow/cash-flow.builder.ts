@@ -23,6 +23,8 @@ export type CashFlowCardInput = {
     dueDay: number;
     /** Invoice total for the month (purchases minus refunds) */
     total: number;
+    /** Explicit paid state when an auto-generated invoice transaction exists (true = PAID, false = PENDING) */
+    paid?: boolean;
     /** Optional per-holder totals when the card has supplementary holders */
     holders?: CashFlowCardHolderInput[];
 };
@@ -121,6 +123,7 @@ const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDat
  * (the payment is expected to be already reflected in the account balance).
  */
 export function isCardInvoiceOpen(m: CashFlowMonthInput, card: CashFlowCardInput, today: Date): boolean {
+    if (card.paid !== undefined) return !card.paid;
     const lastDay = new Date(m.year, m.month, 0).getDate();
     const due = new Date(m.year, m.month - 1, Math.min(card.dueDay, lastDay));
     return startOfDay(due) >= startOfDay(today);
