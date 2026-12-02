@@ -63,8 +63,15 @@ export type BillItem = {
 
 export type BillDay = { day: number; items: BillItem[]; total: number; paidCount: number };
 
-type TxLike = { id: string; description: string; amount: number; date: string; type: string; status: string };
+type TxLike = { id: string; description: string; amount: number; date: string; type: string; status: string; externalId?: string | null };
 type CardLike = { id: string; name: string; dueDay: number };
+
+function extractInvoiceCardId(externalId?: string | null): string | null {
+    if (!externalId || !externalId.startsWith("card-invoice:")) return null;
+    const rest = externalId.slice("card-invoice:".length);
+    const lastColon = rest.lastIndexOf(":");
+    return lastColon > 0 ? rest.slice(0, lastColon) : null;
+}
 
 /**
  * Everything to pay in a month, grouped by due day: expense lançamentos (by their date) and card invoices
@@ -78,12 +85,25 @@ export function billsByDay(
     index = 0,
 ): BillDay[] {
     const lastDay = new Date(month.year, month.month, 0).getDate();
+    const coveredCardIds = new Set<string>();
     const items: BillItem[] = transactions
         .filter(t => t.type === "EXPENSE" && t.status !== "CANCELLED")
-        .map(t => ({ id: t.id, label: t.description, amount: t.amount, day: new Date(t.date).getDate(), paid: t.status === "PAID", kind: "bill" as const }));
+        .map(t => {
+            const invoiceCardId = extractInvoiceCardId(t.externalId);
+            if (invoiceCardId) coveredCardIds.add(invoiceCardId);
+            return {
+                id: t.id,
+                label: t.description,
+                amount: t.amount,
+                day: new Date(t.date).getDate(),
+                paid: t.status === "PAID",
+                kind: invoiceCardId ? ("card" as const) : ("bill" as const),
+            };
+        });
 
     const cardRows = data?.sections.find(s => s.key === "CARDS")?.rows ?? [];
     for (const card of cards) {
+        if (coveredCardIds.has(card.id)) continue;
         const row = cardRows.find(r => r.key === card.id);
         const amount = row?.values[index] ?? 0;
         if (!(amount > 0)) continue;

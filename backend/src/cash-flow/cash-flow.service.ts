@@ -10,6 +10,10 @@ import {
     CashFlowResult,
     computeCdbMaturityIrByMonth,
 } from './cash-flow.builder';
+import {
+    isCardInvoiceTransaction,
+    parseCardInvoiceExternalId,
+} from '../credit-cards/helpers/closed-invoice.helper';
 
 const monthIndex = (year: number, month: number) => year * 12 + (month - 1);
 const fromIndex = (index: number) => ({ year: Math.floor(index / 12), month: (index % 12) + 1 });
@@ -107,19 +111,28 @@ export class CashFlowService {
                 this.transactions.findAll(workspaceId, m.month, m.year),
                 Promise.all(cards.map(c => this.cardTransactions.findAllByInvoice(workspaceId, c.id, m.month, m.year))),
             ]);
+            const paidByCardId = new Map<string, boolean>();
+            for (const t of transactions) {
+                const parsed = parseCardInvoiceExternalId((t as { externalId?: string | null }).externalId);
+                if (parsed && t.status !== 'CANCELLED') {
+                    paidByCardId.set(parsed.cardId, t.status === 'PAID');
+                }
+            }
             return {
                 ...m,
                 passiveIncome: passiveByMonth.get(`${m.year}-${m.month}`),
                 cdbIrTaxes: cdbIrByMonth.get(`${m.year}-${m.month}`),
-                transactions: transactions.map(t => ({
-                    description: t.description,
-                    amount: t.amount,
-                    type: t.type,
-                    status: t.status,
-                    isFixed: t.isFixed,
-                    installmentGroupId: t.installmentGroupId,
-                    category: t.category ? { name: t.category.name } : null,
-                })),
+                transactions: transactions
+                    .filter(t => !isCardInvoiceTransaction(t as { externalId?: string | null }))
+                    .map(t => ({
+                        description: t.description,
+                        amount: t.amount,
+                        type: t.type,
+                        status: t.status,
+                        isFixed: t.isFixed,
+                        installmentGroupId: t.installmentGroupId,
+                        category: t.category ? { name: t.category.name } : null,
+                    })),
                 cards: cards.map((c, i) => {
                     const items = invoices[i];
                     const total = items.reduce((acc, tx) => acc + tx.amount, 0);
@@ -140,6 +153,7 @@ export class CashFlowService {
                         name: c.name,
                         dueDay: c.dueDay,
                         total,
+                        paid: paidByCardId.get(c.id),
                         holders,
                     };
                 }),

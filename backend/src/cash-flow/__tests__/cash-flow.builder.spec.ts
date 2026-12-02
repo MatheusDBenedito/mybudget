@@ -331,5 +331,25 @@ describe('cash-flow builder', () => {
             expect(result.summary.openExpenses).toEqual([0, 412.5, 0]);
             expect(result.summary.projectedBalance).toEqual([17500, 17087.5, 17087.5]);
         });
+
+        it('respects explicit paid flag on card invoices even before or after dueDay', () => {
+            // Today is 2026-11-10, card dueDay is 25 (normally open) -> paid: true settles it early
+            const paidEarly = buildCashFlow({
+                months: [month(11, [], [{ id: 'c1', name: 'Nubank', dueDay: 25, total: 600, paid: true }])],
+                openingBalance: 1000,
+                today,
+            });
+            expect(paidEarly.summary.openExpenses).toEqual([0]);
+            expect(paidEarly.summary.projectedBalance).toEqual([1000]);
+
+            // Card dueDay is 5 (normally closed) -> paid: false keeps it open until paid
+            const unpaidPastDue = buildCashFlow({
+                months: [month(11, [], [{ id: 'c1', name: 'Nubank', dueDay: 5, total: 600, paid: false }])],
+                openingBalance: 1000,
+                today,
+            });
+            expect(unpaidPastDue.summary.openExpenses).toEqual([600]);
+            expect(unpaidPastDue.summary.projectedBalance).toEqual([400]);
+        });
     });
 });
