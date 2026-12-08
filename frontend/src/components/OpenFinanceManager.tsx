@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Trash2, Link2, ExternalLink, CheckCircle2, AlertCircle, Building2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,12 @@ import {
 } from "@/components/ui/select";
 import { API_BASE_URL } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import {
+    extractPluggyItemInfo,
+    loadPluggyConnectScript,
+    type PluggyConnectInstance,
+    resolvePluggyConnectConfig,
+} from "@/lib/pluggy-connect";
 
 type OpenFinanceStatus = {
     provider: string;
@@ -60,7 +66,9 @@ export function OpenFinanceManager() {
     const [itemIdInput, setItemIdInput] = useState("");
     const [institutionInput, setInstitutionInput] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isOpeningWidget, setIsOpeningWidget] = useState(false);
     const [syncingId, setSyncingId] = useState<string | null>(null);
+    const widgetRef = useRef<PluggyConnectInstance | null>(null);
 
     const fetchOpenFinanceData = useCallback(async () => {
         const [statusRes, connRes, accRes, cardRes] = await Promise.all([
@@ -115,26 +123,87 @@ export function OpenFinanceManager() {
 
         return () => {
             active = false;
+            widgetRef.current?.destroy?.();
+            widgetRef.current = null;
         };
     }, [fetchOpenFinanceData]);
 
-    const handleOpenConnectWidget = async () => {
+    const registerConnection = useCallback(async (itemId: string, institutionName?: string) => {
+        const res = await fetch(`${API_BASE_URL}/open-finance/connections`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                itemId: itemId.trim(),
+                institutionName: institutionName?.trim() || undefined,
+            }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.message ?? "Erro ao vincular conexão.");
+        }
+        await loadAll();
+    }, [loadAll]);
+
+    const handleOpenConnectWidget = async (existingItemId?: string) => {
+        setIsOpeningWidget(true);
         try {
             const res = await fetch(`${API_BASE_URL}/open-finance/connect-token`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({}),
+                body: JSON.stringify(existingItemId ? { itemId: existingItemId } : {}),
             });
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
                 throw new Error(err.message ?? "Não foi possível gerar o Connect Token.");
             }
             const data = (await res.json()) as { accessToken: string };
-            const url = `https://connect.pluggy.ai/?connect_token=${encodeURIComponent(data.accessToken)}`;
-            window.open(url, "_blank", "noopener,noreferrer");
-            toast.success("Pluggy Connect aberto em nova aba. Após concluir, cole o Item ID abaixo.");
+
+            try {
+                const PluggyConnect = await loadPluggyConnectScript();
+                widgetRef.current?.destroy?.();
+                const pluggyConnect = new PluggyConnect({
+                    ...resolvePluggyConnectConfig(data.accessToken, status?.sandbox),
+                    onSuccess: async (itemData) => {
+                        const parsed = extractPluggyItemInfo(itemData);
+                        if (!parsed) {
+                            toast.error("Conexão concluída, mas o Item ID não foi retornado pelo Pluggy Connect.");
+                            return;
+                        }
+                        try {
+                            await registerConnection(parsed.itemId, parsed.institutionName);
+                            toast.success(
+                                parsed.institutionName
+                                    ? `Conexão com ${parsed.institutionName} vinculada automaticamente!`
+                                    : "Conexão Open Finance vinculada automaticamente!",
+                            );
+                        } catch (err) {
+                            setItemIdInput(parsed.itemId);
+                            if (parsed.institutionName) setInstitutionInput(parsed.institutionName);
+                            toast.error(
+                                (err as Error).message || "Erro ao registrar conexão. O Item ID foi preenchido abaixo.",
+                            );
+                        }
+                    },
+                    onError: (error) => {
+                        console.error("Pluggy Connect error:", error);
+                        toast.error(error?.message || "Falha ao conectar instituição no Pluggy Connect.");
+                    },
+                    onClose: () => {
+                        widgetRef.current = null;
+                    },
+                });
+                widgetRef.current = pluggyConnect;
+                await pluggyConnect.init();
+            } catch (scriptError) {
+                console.warn("Pluggy Connect widget fallback:", scriptError);
+                const url = `https://connect.pluggy.ai/?connect_token=${encodeURIComponent(data.accessToken)}`;
+                window.open(url, "_blank", "noopener,noreferrer");
+                toast.success("Pluggy Connect aberto em nova aba. Após concluir, cole o Item ID abaixo.");
+            }
         } catch (error) {
             toast.error((error as Error).message);
+        } finally {
+            setIsOpeningWidget(false);
         }
     };
 
@@ -146,21 +215,9 @@ export function OpenFinanceManager() {
         }
         setIsSubmitting(true);
         try {
-            const res = await fetch(`${API_BASE_URL}/open-finance/connections`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    itemId: itemIdInput.trim(),
-                    institutionName: institutionInput.trim() || undefined,
-                }),
-            });
-            if (!res.ok) {
-                const err = await res.json().catch(() => ({}));
-                throw new Error(err.message ?? "Erro ao vincular conexão.");
-            }
+            await registerConnection(itemIdInput, institutionInput);
             setItemIdInput("");
             setInstitutionInput("");
-            await loadAll();
             toast.success("Conexão Open Finance vinculada com sucesso!");
         } catch (error) {
             toast.error((error as Error).message);
@@ -263,11 +320,11 @@ export function OpenFinanceManager() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={!status?.configured || !status?.workspaceAllowed}
-                    onClick={handleOpenConnectWidget}
+                    disabled={isOpeningWidget || !status?.configured || !status?.workspaceAllowed}
+                    onClick={() => void handleOpenConnectWidget()}
                 >
                     <ExternalLink className="mr-2 h-4 w-4" aria-hidden="true" />
-                    Conectar via Pluggy Connect
+                    {isOpeningWidget ? "Abrindo Pluggy Connect..." : "Conectar via Pluggy Connect"}
                 </Button>
             </div>
 
