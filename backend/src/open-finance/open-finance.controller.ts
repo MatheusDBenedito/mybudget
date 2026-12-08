@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import {
     CurrentWorkspace,
     Public,
@@ -11,6 +11,7 @@ import {
     UpdateAccountMapDto,
 } from './dto/open-finance.dto';
 import { OpenFinanceService } from './open-finance.service';
+import type { PluggyWebhookPayload } from './helpers/pluggy-webhook.helper';
 
 @Controller('open-finance')
 export class OpenFinanceController {
@@ -75,9 +76,10 @@ export class OpenFinanceController {
     }
 
     @Public()
+    @HttpCode(200)
     @Post('webhooks/pluggy')
     handlePluggyWebhook(
-        @Body() payload: { event?: string; itemId?: string },
+        @Body() payload: PluggyWebhookPayload,
         @Headers('x-pluggy-webhook-secret') secret?: string,
     ) {
         return this.openFinanceService.handlePluggyWebhook(payload, secret);
