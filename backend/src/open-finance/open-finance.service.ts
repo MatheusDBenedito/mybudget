@@ -13,6 +13,10 @@ import {
     mapExternalCardTransactionsToLocal,
     mapExternalTransactionsToLocal,
 } from './helpers/open-finance-sync.helper';
+import {
+    type PluggyWebhookPayload,
+    resolvePluggyWebhookAction,
+} from './helpers/pluggy-webhook.helper';
 
 @Injectable()
 export class OpenFinanceService {
@@ -242,31 +246,49 @@ export class OpenFinanceService {
         return { deleted: true };
     }
 
-    async handlePluggyWebhook(payload: { event?: string; itemId?: string }, secretHeader?: string) {
+    async handlePluggyWebhook(payload: PluggyWebhookPayload, secretHeader?: string) {
         const expectedSecret = process.env.PLUGGY_WEBHOOK_SECRET?.trim();
         if (expectedSecret && secretHeader !== expectedSecret) {
             throw new ForbiddenException('Webhook secret inválido.');
         }
-        if (!payload?.itemId) {
-            return { ok: true, ignored: true };
-        }
-        const connection = await this.prisma.openFinanceConnection.findUnique({
-            where: { itemId: payload.itemId },
-        });
-        if (!connection) {
-            return { ok: true, ignored: true };
+
+        const eventId = payload?.eventId ?? null;
+        const action = resolvePluggyWebhookAction(payload);
+        if (action.kind === 'IGNORE') {
+            return { received: true, ok: true, ignored: true, eventId };
         }
 
-        this.logger.log(`Pluggy webhook received (${payload.event ?? 'unknown'}) for item ${payload.itemId}`);
-        if (payload.event === 'item/updated' || payload.event === 'transactions/created') {
-            await this.syncConnection(connection.workspaceId, connection.id);
-        } else if (payload.event === 'item/error' || payload.event === 'item/login_error') {
+        const connection = await this.prisma.openFinanceConnection.findUnique({
+            where: { itemId: action.itemId },
+        });
+        if (!connection) {
+            return { received: true, ok: true, ignored: true, eventId };
+        }
+
+        this.logger.log(
+            `Pluggy webhook received (event=${payload.event ?? 'unknown'}, eventId=${eventId ?? 'n/a'}, itemId=${action.itemId})`,
+        );
+
+        if (action.kind === 'SYNC') {
+            try {
+                await this.syncConnection(connection.workspaceId, connection.id);
+            } catch (err) {
+                this.logger.error(
+                    `Failed to sync Pluggy item ${action.itemId} from webhook ${eventId ?? 'n/a'}: ${(err as Error).message}`,
+                );
+                return { received: true, ok: true, synced: false, eventId };
+            }
+        } else if (action.kind === 'UPDATE_STATUS') {
+            if (action.errorSummary) {
+                this.logger.warn(`Pluggy webhook item ${action.itemId} error: ${action.errorSummary}`);
+            }
             await this.prisma.openFinanceConnection.update({
                 where: { id: connection.id },
-                data: { status: 'LOGIN_ERROR' },
+                data: { status: action.status },
             });
         }
-        return { ok: true };
+
+        return { received: true, ok: true, eventId };
     }
 
     private computeFromDate(lastSyncedAt: Date | null): string {
